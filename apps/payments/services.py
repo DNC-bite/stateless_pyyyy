@@ -2,6 +2,8 @@
 
 import logging
 from decimal import Decimal, InvalidOperation
+from ipaddress import ip_address
+from urllib.parse import urlsplit
 
 import mercadopago
 from django.conf import settings
@@ -27,9 +29,43 @@ def get_sdk():
     return mercadopago.SDK(access_token)
 
 
+def get_notification_url():
+    public_url = settings.MERCADOPAGO_PUBLIC_URL.strip().rstrip("/")
+    parsed_url = urlsplit("")
+    hostname = None
+    try:
+        parsed_url = urlsplit(public_url)
+        hostname = parsed_url.hostname
+    except ValueError:
+        pass
+
+    is_public_https = bool(
+        parsed_url.scheme == "https"
+        and parsed_url.netloc
+        and hostname
+        and hostname.lower() != "localhost"
+        and not hostname.lower().endswith(".localhost")
+    )
+    if is_public_https:
+        try:
+            is_public_https = ip_address(hostname).is_global
+        except ValueError:
+            pass
+
+    if is_public_https:
+        return f"{public_url}/api/payments/webhook/"
+    if settings.DEBUG:
+        logger.info(
+            "Se omite el webhook de Mercado Pago: configura una URL pública HTTPS para recibirlo."
+        )
+        return ""
+    raise MercadoPagoError(
+        "MERCADOPAGO_PUBLIC_URL debe ser una URL pública HTTPS para recibir webhooks."
+    )
+
+
 def create_preference(payment):
     front = settings.BASE_URL.rstrip("/")
-    public_url = settings.MERCADOPAGO_PUBLIC_URL.rstrip("/")
     preference_data = {
         "items": [
             {
@@ -47,8 +83,10 @@ def create_preference(payment):
             "failure": f"{front}/account/pedidos/{payment.venta_id}?pago=fallido",
             "pending": f"{front}/account/pedidos/{payment.venta_id}?pago=pendiente",
         },
-        "notification_url": f"{public_url}/api/payments/webhook/",
     }
+    notification_url = get_notification_url()
+    if notification_url:
+        preference_data["notification_url"] = notification_url
     if front.startswith("https://"):
         preference_data["auto_return"] = "approved"
     if not settings.DEBUG and payment.payer_email:

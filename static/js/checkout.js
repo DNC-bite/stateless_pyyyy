@@ -4,6 +4,9 @@
     const btn = document.getElementById('btnProcesar');
     const errorDiv = document.getElementById('error-msg');
     const urlProcesar = form.dataset.urlProcesar;
+    const confirmationDialog = document.getElementById('confirmacionPago');
+    const confirmButton = document.getElementById('confirmarPago');
+    const cancelConfirmationButton = document.getElementById('cancelarConfirmacion');
     const textoBoton = 'Pagar ahora';
     let expressActivo = null;   // { metodo, nombre }
 
@@ -53,19 +56,73 @@
         e.target.value = v.length >= 2 ? v.substring(0, 2) + '/' + v.substring(2) : v;
     });
 
-    // ---- Envío
-    form.addEventListener('submit', async e => {
-        e.preventDefault();
-        errorDiv.style.display = 'none';
+    function metodoActual() {
+        return expressActivo ? expressActivo.metodo : metodoSeleccionado();
+    }
 
-        let metodo = expressActivo ? expressActivo.metodo : metodoSeleccionado();
-        if (metodo === 'tarjeta_credito') {
-            if (ccNum.value.replace(/\s/g, '').length !== 16) { mostrarError('❌ El número de tarjeta debe tener 16 dígitos.'); ccNum.focus(); return; }
-            if (ccExp.value.trim().length !== 5) { mostrarError('❌ Fecha de expiración inválida (MM/AA).'); ccExp.focus(); return; }
-            if ($('cc_cvv').value.trim().length < 3) { mostrarError('❌ Ingresa un CVV válido.'); return; }
-            if ($('cc_titular').value.trim().length < 3) { mostrarError('❌ Ingresa el titular de la tarjeta.'); return; }
+    function mostrarConfirmacion(metodo) {
+        const ubicacion = [
+            $('ciudad').value.trim(),
+            $('departamento').value.trim(),
+            $('codigoPostal').value.trim(),
+        ].filter(Boolean).join(' · ');
+        const direccion = [
+            $('direccion').value.trim(),
+            $('apartamento').value.trim(),
+        ].filter(Boolean).join(' · ');
+        const nombreMetodo = {
+            tarjeta_credito: 'Tarjeta de crédito / débito',
+            paypal: 'PayPal / Billetera digital',
+            shop_pay: 'Shop Pay',
+            google_pay: 'Google Pay',
+            mercado_pago: 'Mercado Pago · Sandbox',
+        };
+
+        $('confirmacionNombre').textContent = [$('nombre').value.trim(), $('apellidos').value.trim()].filter(Boolean).join(' ') || '—';
+        $('confirmacionCorreo').textContent = $('email').value.trim() || '—';
+        $('confirmacionDireccion').textContent = direccion || '—';
+        $('confirmacionUbicacion').textContent = ubicacion || '—';
+        $('confirmacionTelefono').textContent = $('telefono').value.trim() || '—';
+        $('confirmacionMetodo').textContent = nombreMetodo[metodo] || metodo;
+        $('confirmacionTotal').textContent = $('total-val').textContent.trim() + ' COP';
+
+        const mercadoPago = metodo === 'mercado_pago';
+        $('confirmacionSandbox').hidden = !mercadoPago;
+        $('confirmarPago').textContent = mercadoPago
+            ? 'Confirmar y continuar al sandbox'
+            : 'Confirmar y continuar';
+        confirmationDialog.showModal();
+    }
+
+    function validarTarjeta() {
+        if (ccNum.value.replace(/\s/g, '').length !== 16) {
+            mostrarError('❌ El número de tarjeta debe tener 16 dígitos.');
+            ccNum.focus();
+            return false;
         }
+        if (ccExp.value.trim().length !== 5) {
+            mostrarError('❌ Fecha de expiración inválida (MM/AA).');
+            ccExp.focus();
+            return false;
+        }
+        if ($('cc_cvv').value.trim().length < 3) {
+            mostrarError('❌ Ingresa un CVV válido.');
+            return false;
+        }
+        if ($('cc_titular').value.trim().length < 3) {
+            mostrarError('❌ Ingresa el titular de la tarjeta.');
+            return false;
+        }
+        return true;
+    }
 
+    async function enviarPedido() {
+        errorDiv.style.display = 'none';
+        const metodo = metodoActual();
+        if (metodo === 'tarjeta_credito' && !validarTarjeta()) {
+            confirmationDialog.close();
+            return;
+        }
         btn.disabled = true;
         btn.textContent = 'PROCESANDO TRANSACCIÓN...';
         const payload = {
@@ -75,6 +132,7 @@
             codigo_postal: $('codigoPostal').value, telefono: $('telefono').value,
             metodo_pago: metodo,
         };
+        confirmationDialog.close();
         try {
             const resp = await fetch(urlProcesar, {
                 method: 'POST',
@@ -91,5 +149,20 @@
         }
         btn.disabled = false;
         btn.textContent = expressActivo ? 'PAGAR CON ' + expressActivo.nombre.toUpperCase() + ' (' + $('total-val').textContent + ')' : textoBoton;
+    }
+
+    // ---- Confirmación antes de procesar el pedido
+    form.addEventListener('submit', e => {
+        e.preventDefault();
+        errorDiv.style.display = 'none';
+
+        const metodo = metodoActual();
+        mostrarConfirmacion(metodo);
+    });
+
+    confirmButton.addEventListener('click', enviarPedido);
+    cancelConfirmationButton.addEventListener('click', () => confirmationDialog.close());
+    confirmationDialog.addEventListener('click', event => {
+        if (event.target === confirmationDialog) confirmationDialog.close();
     });
 })();

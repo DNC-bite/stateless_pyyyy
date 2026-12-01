@@ -1,4 +1,5 @@
 import json
+from unittest.mock import MagicMock, patch
 
 from django.contrib.auth import get_user_model
 from django.core import mail
@@ -9,6 +10,7 @@ from apps.accounts.test_acceso import CorreoRoto
 from apps.cart.models import Carrito
 from apps.catalog.models import Categoria, Producto, ProductoVariante, Proveedor
 from apps.orders.models import Envio, Venta
+from apps.payments.models import Payment
 
 User = get_user_model()
 CLAVE = "Clave-segura-9"
@@ -62,6 +64,10 @@ class PantallaDePagoTests(TestCase):
         self.assertContains(r, "Talla L")
         self.assertContains(r, 'value="Ana"')          # nombre de la cuenta
         self.assertContains(r, 'value="Pérez"')
+        self.assertContains(r, 'value="mercado_pago"')
+        self.assertContains(r, 'id="confirmacionPago"')
+        self.assertContains(r, 'id="confirmarPago"')
+        self.assertContains(r, "js/checkout.js?v=checkout-confirmation-3")
         # Ningún dato de otra persona viene escrito en los campos (el ejemplo "Carrera 11A..." es solo texto de ayuda)
         for dato in ("Carrera 11A", "3101234567", "110111", "santiolivar", "Olivar"):
             self.assertNotContains(r, f'value="{dato}')
@@ -155,6 +161,60 @@ class ProcesarPedidoTests(TestCase):
             llenar(self.c, hacer(f"P {metodo}"))
             self.assertEqual(pagar(self.c, metodo_pago=metodo).status_code, 200, metodo)
         self.assertEqual(Venta.objects.count(), 7)
+
+    @override_settings(DEBUG=True, MERCADOPAGO_ACCESS_TOKEN="TEST-token")
+    @patch("apps.payments.services.mercadopago.SDK")
+    def test_mercado_pago_envia_al_sandbox_y_deja_pedido_pendiente(self, sdk_cls):
+        sdk = MagicMock()
+        sdk.preference.return_value.create.return_value = {
+            "status": 201,
+            "response": {
+                "id": "pref-test-123",
+                "init_point": "https://www.mercadopago.com/checkout/prod",
+                "sandbox_init_point": "https://sandbox.mercadopago.com/checkout/test",
+            },
+        }
+        sdk_cls.return_value = sdk
+        llenar(self.c, hacer(precio=75000))
+
+        response = pagar(self.c, metodo_pago=Venta.Metodo.MERCADO_PAGO)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            response.json(),
+            {"redirect": "https://sandbox.mercadopago.com/checkout/test"},
+        )
+        venta = Venta.objects.get()
+        self.assertEqual(venta.estado, Venta.Estado.PENDIENTE_PAGO)
+        self.assertIsNone(venta.envio.fecha_confirmado)
+        self.assertEqual(Payment.objects.get(venta=venta).preference_id, "pref-test-123")
+        self.assertIn("PENDIENTE DE PAGO", mail.outbox[0].body)
+        self.assertNotIn("PAGO APROBADO", mail.outbox[0].body)
+
+    @override_settings(DEBUG=True, MERCADOPAGO_ACCESS_TOKEN="TEST-token")
+    @patch("apps.payments.services.mercadopago.SDK")
+    def test_mercado_pago_no_redirige_a_produccion_si_falta_url_sandbox(self, sdk_cls):
+        sdk = MagicMock()
+        sdk.preference.return_value.create.return_value = {
+            "status": 201,
+            "response": {
+                "id": "pref-test-123",
+                "init_point": "https://www.mercadopago.com/checkout/prod",
+            },
+        }
+        sdk_cls.return_value = sdk
+        producto = hacer(stock=3)
+        llenar(self.c, producto)
+
+        response = pagar(self.c, metodo_pago=Venta.Metodo.MERCADO_PAGO)
+
+        self.assertEqual(response.status_code, 502)
+        self.assertIn("URL de pago de pruebas", response.json()["error"])
+        self.assertEqual(Venta.objects.count(), 0)
+        self.assertEqual(Payment.objects.count(), 0)
+        self.assertEqual(Carrito.objects.get(user=self.user).items.count(), 1)
+        producto.refresh_from_db()
+        self.assertEqual(producto.stock_actual, 3)
 
     def test_sin_stock_no_cambia_nada(self):
         a, b = hacer("Hay", stock=5), hacer("Poco", stock=2)

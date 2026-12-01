@@ -9,7 +9,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
-    <link href="{% static 'css/checkout.css' %}" rel="stylesheet">
+    <link href="{% static 'css/checkout.css' %}?v=checkout-confirmation-3" rel="stylesheet">
 </head>
 <body>
 
@@ -117,6 +117,14 @@
                     </label>
                     <span style="font-weight:bold; font-style:italic; color:#003087;">PayPal</span>
                 </div>
+
+                <div class="payment-header" style="background:#fff; border-top:1px solid #e1e1e1;">
+                    <label style="display:flex; align-items:center; gap:10px; font-weight:700; cursor:pointer;">
+                        <input type="radio" id="rb_mercado_pago" name="metodo_pago" value="mercado_pago" style="accent-color:#000;">
+                        <span>Mercado Pago</span>
+                    </label>
+                    <span style="font-size:11px; color:#009ee3; font-weight:700;">Sandbox de pruebas</span>
+                </div>
             </div>
 
             <div id="error-msg" class="error-msg" role="alert"></div>
@@ -124,9 +132,67 @@
             <button type="submit" id="btnProcesar" class="btn-submit-glitch">Pagar ahora</button>
 
             {% if modo_demo_pagos %}
-            <p class="demo-aviso"><strong>Modo demostración:</strong> no se realizará ningún cobro y los datos de la tarjeta no se envían ni se guardan.</p>
+            <p class="demo-aviso"><strong>Modo demostración:</strong> tarjeta y PayPal son simulados; Mercado Pago abrirá su sandbox. No ingreses datos reales.</p>
             {% endif %}
         </form>
+
+        <dialog id="confirmacionPago" class="checkout-confirm-dialog" aria-labelledby="confirmacionTitulo" aria-describedby="confirmacionDescripcion">
+            <div class="checkout-confirm-content">
+                <div class="checkout-confirm-heading">
+                    <span class="checkout-confirm-icon" aria-hidden="true">✓</span>
+                    <div>
+                        <p class="checkout-confirm-eyebrow">REVISA TU PEDIDO</p>
+                        <h2 id="confirmacionTitulo">Confirma tus datos</h2>
+                    </div>
+                </div>
+                <p id="confirmacionDescripcion" class="checkout-confirm-description">
+                    Verifica la información antes de continuar.
+                </p>
+
+                <div class="checkout-confirm-summary">
+                    <div class="checkout-confirm-row">
+                        <span>Nombre</span>
+                        <strong id="confirmacionNombre"></strong>
+                    </div>
+                    <div class="checkout-confirm-row">
+                        <span>Correo</span>
+                        <strong id="confirmacionCorreo"></strong>
+                    </div>
+                    <div class="checkout-confirm-row">
+                        <span>Dirección</span>
+                        <strong id="confirmacionDireccion"></strong>
+                    </div>
+                    <div class="checkout-confirm-row">
+                        <span>Ciudad / departamento / C.P.</span>
+                        <strong id="confirmacionUbicacion"></strong>
+                    </div>
+                    <div class="checkout-confirm-row">
+                        <span>Teléfono</span>
+                        <strong id="confirmacionTelefono"></strong>
+                    </div>
+                    <div class="checkout-confirm-row">
+                        <span>Método de pago</span>
+                        <strong id="confirmacionMetodo"></strong>
+                    </div>
+                    <div class="checkout-confirm-row checkout-confirm-total">
+                        <span>Total</span>
+                        <strong id="confirmacionTotal"></strong>
+                    </div>
+                </div>
+
+                <p id="confirmacionSandbox" class="checkout-confirm-sandbox" hidden>
+                    Continuarás al entorno de pruebas de Mercado Pago. No se realizará un cobro real.
+                </p>
+                <p class="checkout-confirm-privacy">
+                    Por seguridad, aquí no se muestran datos de tarjeta ni el código CVV.
+                </p>
+
+                <div class="checkout-confirm-actions">
+                    <button type="button" id="cancelarConfirmacion" class="checkout-confirm-cancel">Cancelar</button>
+                    <button type="button" id="confirmarPago" class="checkout-confirm-accept">Confirmar y continuar</button>
+                </div>
+            </div>
+        </dialog>
     </div>
 
     <!-- COLUMNA DERECHA -->
@@ -190,6 +256,6 @@
 
 </div>
 
-<script src="{% static 'js/checkout.js' %}"></script>
+<script src="{% static 'js/checkout.js' %}?v=checkout-confirmation-3"></script>
 </body>
 </html>

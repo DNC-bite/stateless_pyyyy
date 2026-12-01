@@ -35,7 +35,7 @@ class PaymentApiTests(TestCase):
             get_sdk()
         sdk_cls.assert_not_called()
 
-    @override_settings(DEBUG=True)
+    @override_settings(DEBUG=True, MERCADOPAGO_PUBLIC_URL="http://127.0.0.1:8081")
     @patch("apps.payments.services.mercadopago.SDK")
     def test_create_payment_uses_sale_total_from_database(self, sdk_cls):
         sdk = MagicMock()
@@ -63,6 +63,7 @@ class PaymentApiTests(TestCase):
         self.assertEqual(sent["items"][0]["unit_price"], 50000.0)
         self.assertEqual(sent["external_reference"], response.data["reference"])
         self.assertNotIn("payer", sent)
+        self.assertNotIn("notification_url", sent)
 
     @override_settings(DEBUG=True)
     @patch("apps.payments.services.mercadopago.SDK")
@@ -96,7 +97,7 @@ class PaymentApiTests(TestCase):
         self.assertNotIn("payer", sent)
         sdk.preference.return_value.create.assert_called_once()
 
-    @override_settings(DEBUG=False)
+    @override_settings(DEBUG=False, MERCADOPAGO_PUBLIC_URL="https://pagos.example.com")
     @patch("apps.payments.services.mercadopago.SDK")
     def test_production_preloads_payer_email(self, sdk_cls):
         sdk = MagicMock()
@@ -114,6 +115,10 @@ class PaymentApiTests(TestCase):
         self.assertEqual(response.status_code, 201)
         sent = sdk.preference.return_value.create.call_args[0][0]
         self.assertEqual(sent["payer"]["email"], self.user.email)
+        self.assertEqual(
+            sent["notification_url"],
+            "https://pagos.example.com/api/payments/webhook/",
+        )
 
     @patch("apps.payments.services.mercadopago.SDK")
     def test_repeated_create_reuses_existing_preference(self, sdk_cls):

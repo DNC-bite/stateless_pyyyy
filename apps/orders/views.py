@@ -4,6 +4,7 @@ import logging
 from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
+from django.db import transaction
 from django.http import Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -14,6 +15,7 @@ from apps.cart.services import CarritoService
 from apps.catalog.models import Producto
 from apps.core import ratelimit
 from apps.core.utils import desglose_iva
+from apps.payments import services as payment_services
 
 from . import services
 from .access import puede_ver_venta
@@ -61,20 +63,36 @@ def procesar_view(request):
     except (ValueError, UnicodeDecodeError):
         return JsonResponse({"error": "Solicitud inválida."}, status=400)
 
+    checkout_url = ""
     try:
-        entrega = services.validar_entrega(datos)
-        venta = services.procesar_pedido(request.user, entrega)
+        with transaction.atomic():
+            entrega = services.validar_entrega(datos)
+            venta = services.procesar_pedido(request.user, entrega)
+            if venta.metodo_pago == Venta.Metodo.MERCADO_PAGO:
+                payment, _ = payment_services.create_payment_preference(venta)
+                checkout_url = (
+                    payment.sandbox_init_point if settings.DEBUG else payment.init_point
+                )
+                if not checkout_url:
+                    raise payment_services.MercadoPagoError(
+                        "Mercado Pago no devolvió la URL de pago de pruebas."
+                    )
     except services.EntregaInvalida as exc:
         return JsonResponse({"error": str(exc), "campos": exc.campos}, status=400)
     except services.SinStock as exc:
         return JsonResponse({"error": str(exc)}, status=409)
     except services.CarritoVacio as exc:
         return JsonResponse({"error": str(exc), "redirect": reverse("carrito")}, status=400)
+    except payment_services.MercadoPagoError as exc:
+        log.exception("No se pudo iniciar el pago de Mercado Pago")
+        return JsonResponse({"error": str(exc)}, status=502)
     except Exception:  # noqa: BLE001
         log.exception("Error al procesar el pedido de %s", request.user)
         return JsonResponse({"error": "No pudimos procesar tu pedido. Inténtalo de nuevo en unos minutos."}, status=500)
 
     enviar_confirmacion_compra(venta)
+    if checkout_url:
+        return JsonResponse({"redirect": checkout_url})
     return JsonResponse({"redirect": reverse("confirmacion", args=[venta.pk])})
 
 

@@ -83,7 +83,8 @@ def validar_entrega(datos: dict) -> dict:
 def procesar_pedido(user, entrega: dict) -> Venta:
     """
     Convierte el carrito en una venta. Todo o nada: si algo falla (por ejemplo no hay stock), no se
-    descuenta nada y no se crea nada. El pago es una simulación hasta que se conecte una pasarela real.
+    descuenta nada y no se crea nada. Los pagos externos quedan pendientes hasta que la pasarela
+    confirme el pago.
     """
     lineas = AlmacenBD(user).lineas()
     if not lineas:
@@ -108,14 +109,14 @@ def procesar_pedido(user, entrega: dict) -> Venta:
 
     # 3) Venta, ítems y envío.
     metodo = entrega["metodo_pago"]
-    efecty = metodo == Venta.Metodo.EFECTY
+    pago_pendiente = metodo in (Venta.Metodo.EFECTY, Venta.Metodo.MERCADO_PAGO)
     total = sum(l.subtotal for l in lineas)
     venta = Venta.objects.create(
         usuario=user,
         metodo_pago=metodo,
         total=total,
-        estado=Venta.Estado.PENDIENTE_PAGO if efecty else Venta.Estado.PAGO_CONFIRMADO,
-        codigo_pago=f"EFY-{uuid.uuid4().hex[:8].upper()}" if efecty else "",
+        estado=Venta.Estado.PENDIENTE_PAGO if pago_pendiente else Venta.Estado.PAGO_CONFIRMADO,
+        codigo_pago=f"EFY-{uuid.uuid4().hex[:8].upper()}" if metodo == Venta.Metodo.EFECTY else "",
     )
     VentaItem.objects.bulk_create([
         VentaItem(venta=venta, producto=l.producto, variante=l.variante, talla=l.talla, cantidad=l.cantidad,
@@ -127,7 +128,7 @@ def procesar_pedido(user, entrega: dict) -> Venta:
         destinatario=entrega["destinatario"], telefono=entrega["telefono"], direccion=entrega["direccion"],
         apartamento=entrega["apartamento"], ciudad=entrega["ciudad"], departamento=entrega["departamento"],
         codigo_postal=entrega["codigo_postal"], estado=Envio.Estado.PENDIENTE,
-        fecha_confirmado=None if efecty else timezone.now(),
+        fecha_confirmado=None if pago_pendiente else timezone.now(),
     )
     AlmacenBD(user).vaciar()
     return venta
